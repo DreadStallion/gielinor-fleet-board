@@ -274,16 +274,16 @@ final class BoardPanel extends PluginPanel {
             line.add(route);
             routes.add(line);
         }
-        routeSections(port.routes.size() == 1 ? "Port section" : "Port sections", port.routes);
+        routeSections(game, port.routes.size() == 1 ? "Port section" : "Port sections", port.routes);
         List<String> borders = game.borderConnections(port.id);
         if (!borders.isEmpty()) {
-            routeSections(borders.size() == 1 ? "1 bordering section" : borders.size() + " bordering sections", borders);
+            routeSections(game, borders.size() == 1 ? "1 bordering section" : borders.size() + " bordering sections", borders);
         }
         routes.revalidate();
         routes.repaint();
     }
 
-    private void routeSections(String heading, List<String> sectionIds) {
+    private void routeSections(BoardGame game, String heading, List<String> sectionIds) {
         JLabel title = new JLabel(heading);
         title.setForeground(GOLD);
         routes.add(title);
@@ -291,7 +291,13 @@ final class BoardPanel extends PluginPanel {
             BoardData.Region region = data.byRegion.get(id);
             JLabel name = new JLabel(region.name);
             name.setToolTipText(region.name);
-            routes.add(name);
+            JLabel status = new JLabel(region.alwaysOpen || game.unlocked(id) ? "Permanent"
+                : game.isOpen(region) ? "Open" : "Covered");
+            status.setForeground(Color.LIGHT_GRAY);
+            JPanel row = new JPanel(new BorderLayout(4, 0));
+            row.add(name, BorderLayout.CENTER);
+            row.add(status, BorderLayout.EAST);
+            routes.add(row);
         }
     }
 

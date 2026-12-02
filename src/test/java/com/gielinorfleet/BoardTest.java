@@ -87,7 +87,10 @@ public final class BoardTest {
             assertEquals(0, arrival.index);
             assertEquals("kandarin-norte", arrival.to.regionId);
             assertTrue(game.move(arrival));
+            assertEquals(3, data.regions.stream().filter(game::isOpen).count());
             assertTrue(game.isOpen(data.byRegion.get("kandarin-norte")));
+            assertTrue(game.isOpen(data.byRegion.get("fremennik-isles")));
+            assertTrue(game.isOpen(data.byRegion.get("grand-exchange")));
             BoardGame.Move back = game.arrivals(neighbor.portId).stream()
                 .filter(move -> move.index == 0 && move.to.regionId.equals(neighbor.regionId)).findFirst().orElseThrow();
             assertTrue(game.move(back));
@@ -100,6 +103,13 @@ public final class BoardTest {
         assertTrue(game.load(remote));
         assertTrue(game.arrivals("piscatoris").isEmpty());
         assertTrue(game.borderConnections("fossil-dock").isEmpty());
+
+        BoardGame.State emptyGateway = BoardGame.fresh();
+        emptyGateway.credits = 1;
+        emptyGateway.unlocked.add("kandarin-norte");
+        assertTrue(game.load(emptyGateway));
+        assertTrue(game.isOpen(data.byRegion.get("kandarin-norte")));
+        assertTrue(game.arrivals("prifddinas").isEmpty());
     }
 
     @Test
