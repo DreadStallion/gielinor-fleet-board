@@ -107,7 +107,6 @@ final class BoardData {
         String accessPortId;
         List<String> portIds;
         List<String> neighbors;
-        List<String> seaNeighbors;
         double[][][] rings;
         transient Path2D.Double shape;
     }

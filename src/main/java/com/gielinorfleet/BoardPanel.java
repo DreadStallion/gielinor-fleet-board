@@ -258,12 +258,6 @@ final class BoardPanel extends PluginPanel {
         long count = game.fleets().stream().filter(fleet -> port.id.equals(fleet.portId)).count();
         portSummary.setText(count + " stationed · " + game.credits() + " moves");
         routes.removeAll();
-        for (String id : port.routes) {
-            BoardData.Region region = data.byRegion.get(id);
-            JLabel name = new JLabel(region.name);
-            name.setToolTipText(region.name);
-            routes.add(name);
-        }
         List<BoardGame.Move> moves = game.arrivals(port.id);
         if (moves.isEmpty()) routes.add(new JLabel("No connected fleet"));
         for (BoardGame.Move move : moves) {
@@ -280,8 +274,23 @@ final class BoardPanel extends PluginPanel {
             line.add(route);
             routes.add(line);
         }
+        routeSections(port.routes.size() == 1 ? "Port section" : "Port sections", port.routes);
+        List<String> borders = game.borderConnections(port.id);
+        if (!borders.isEmpty()) routeSections(borders.size() + " bordering sections", borders);
         routes.revalidate();
         routes.repaint();
+    }
+
+    private void routeSections(String heading, List<String> sectionIds) {
+        JLabel title = new JLabel(heading);
+        title.setForeground(GOLD);
+        routes.add(title);
+        for (String id : sectionIds) {
+            BoardData.Region region = data.byRegion.get(id);
+            JLabel name = new JLabel(region.name);
+            name.setToolTipText(region.name);
+            routes.add(name);
+        }
     }
 
     private void deposit() {

@@ -3,7 +3,8 @@
 Play a local fleet board game on top of the OSRS world map. The overlay displays
 72 board sections and highlights their boundaries as you approach them on land
 or at sea. Right-click a port to inspect fleet moves or a section to open its
-drop log. Enable RuneLite's Loot Tracker to record qualifying drops as you play.
+drop log. Fleets travel between sections that share a marked border, including
+routes served by a section's local port. Enable RuneLite's Loot Tracker to record qualifying drops as you play.
 Progress is saved on the device for each character.
 
 For development, use a JDK (tested with JDK 21) and run `./gradlew test` or

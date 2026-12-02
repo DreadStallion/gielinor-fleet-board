@@ -89,6 +89,17 @@ final class BoardGame {
         return new ArrayList<>(routes.values());
     }
 
+    List<String> borderConnections(String portId) {
+        BoardData.Port port = data.byPort.get(portId);
+        if (port == null || port.isolated()) return List.of();
+        Set<String> neighbors = new LinkedHashSet<>();
+        for (String id : port.routes) neighbors.addAll(data.byRegion.get(id).neighbors);
+        neighbors.removeAll(port.routes);
+        neighbors.removeIf(id -> data.byRegion.get(id).alwaysOpen
+            || data.amuletTargets.stream().anyMatch(target -> target.isolated() && target.routes.contains(id)));
+        return new ArrayList<>(neighbors);
+    }
+
     synchronized boolean move(Move choice) {
         if (state.credits == 0 || choice.index < 0 || choice.index >= state.fleets.size()) return false;
         for (Move option : moves(choice.index)) {
@@ -108,26 +119,16 @@ final class BoardGame {
         if (from.isolated()) return List.of(returnMove(index, fleet));
         Set<String> reachable = new LinkedHashSet<>();
         reachable.add(current.id);
-        reachable.addAll(current.seaNeighbors);
+        reachable.addAll(current.neighbors);
         String currentGateway = data.gateways.get(current.group);
-        if (currentGateway != null) {
-            for (String neighbor : current.neighbors) {
-                if (currentGateway.equals(data.gateways.get(data.byRegion.get(neighbor).group))) reachable.add(neighbor);
-            }
-        }
         List<Move> result = new ArrayList<>();
         for (String id : reachable) {
             BoardData.Region section = data.byRegion.get(id);
             if (section.alwaysOpen) continue;
             String gateway = data.gateways.get(section.group);
-            Set<String> docks = new LinkedHashSet<>();
-            if (gateway != null && !gateway.equals(currentGateway)) {
-                docks.add(gateway);
-            } else {
-                docks.addAll(section.portIds);
-                String access = gateway != null ? gateway : section.accessPortId;
-                if (access != null) docks.add(access);
-            }
+            Set<String> docks = new LinkedHashSet<>(section.portIds);
+            String access = gateway != null ? gateway : section.accessPortId;
+            if (access != null) docks.add(access);
             for (String dock : docks) {
                 if (data.byPort.get(dock).isolated() || (dock.equals(from.id) && id.equals(current.id))) continue;
                 String returnPort = gateway != null && gateway.equals(currentGateway) ? fleet.returnPortId : null;

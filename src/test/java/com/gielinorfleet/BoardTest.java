@@ -66,6 +66,43 @@ public final class BoardTest {
     }
 
     @Test
+    public void piscatorisAllowsEachSharedBorderInBothDirections() {
+        BoardGame game = new BoardGame(data);
+        assertEquals(Set.of("fremennik-isles", "kandarin-costa", "kandarin-interior", "lunar-isle",
+            "tirannwn-norte", "tirannwn-prifddinas"), Set.copyOf(game.borderConnections("piscatoris")));
+        List<BoardGame.Fleet> neighbors = List.of(
+            new BoardGame.Fleet("etceteria", "fremennik-isles", null),
+            new BoardGame.Fleet("catherby", "kandarin-costa", null),
+            new BoardGame.Fleet("khazard", "kandarin-interior", null),
+            new BoardGame.Fleet("lunar-dock", "lunar-isle", null),
+            new BoardGame.Fleet("buccaneers", "tirannwn-norte", null),
+            new BoardGame.Fleet("prifddinas", "tirannwn-prifddinas", null));
+        for (BoardGame.Fleet neighbor : neighbors) {
+            BoardGame.State state = BoardGame.fresh();
+            state.fleets.add(0, neighbor);
+            state.fleets.remove(BoardGame.FLEET_COUNT);
+            state.credits = 2;
+            assertTrue(game.load(state));
+            BoardGame.Move arrival = game.arrivals("piscatoris").get(0);
+            assertEquals(0, arrival.index);
+            assertEquals("kandarin-norte", arrival.to.regionId);
+            assertTrue(game.move(arrival));
+            assertTrue(game.isOpen(data.byRegion.get("kandarin-norte")));
+            BoardGame.Move back = game.arrivals(neighbor.portId).stream()
+                .filter(move -> move.index == 0 && move.to.regionId.equals(neighbor.regionId)).findFirst().orElseThrow();
+            assertTrue(game.move(back));
+            assertEquals(neighbor.portId, game.fleets().get(0).portId);
+        }
+        BoardGame.State remote = BoardGame.fresh();
+        for (int i = 0; i < BoardGame.FLEET_COUNT; i++) {
+            remote.fleets.set(i, new BoardGame.Fleet("grimstone", "grimstone", null));
+        }
+        assertTrue(game.load(remote));
+        assertTrue(game.arrivals("piscatoris").isEmpty());
+        assertTrue(game.borderConnections("fossil-dock").isEmpty());
+    }
+
+    @Test
     public void preRollAndSharedLootUseTheSameCatalog() {
         assertTrue(data.logs.get("grimstone").items.get("Dragon metal sheet").containsKey("Pre-roll"));
         assertTrue(data.logs.get("kourend-norte").items.get("Phoenix").containsKey("Pre-roll"));
