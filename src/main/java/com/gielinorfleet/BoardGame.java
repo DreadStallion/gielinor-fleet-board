@@ -79,14 +79,18 @@ final class BoardGame {
         return canUnlock(id) && state.unlocked.add(id);
     }
 
-    synchronized List<Move> arrivals(String portId) {
+    synchronized List<Move> arrivals(String portId, int index) {
         Map<String, Move> routes = new LinkedHashMap<>();
-        for (int i = 0; i < state.fleets.size(); i++) {
-            for (Move move : moves(i)) {
-                if (portId.equals(move.to.portId)) routes.putIfAbsent(move.to.regionId, move);
-            }
+        for (Move move : moves(index)) {
+            if (portId.equals(move.to.portId)) routes.putIfAbsent(move.to.regionId, move);
         }
         return new ArrayList<>(routes.values());
+    }
+
+    synchronized Set<String> destinations(int index) {
+        Set<String> ports = new LinkedHashSet<>();
+        for (Move move : moves(index)) ports.add(move.to.portId);
+        return ports;
     }
 
     List<String> borderConnections(String portId) {
@@ -103,7 +107,7 @@ final class BoardGame {
     synchronized boolean move(Move choice) {
         if (state.credits == 0 || choice.index < 0 || choice.index >= state.fleets.size()) return false;
         for (Move option : moves(choice.index)) {
-            if (option.amulet == choice.amulet && option.from.equals(choice.from) && option.to.samePosition(choice.to)) {
+            if (option.amulet == choice.amulet && option.from.samePosition(choice.from) && option.to.samePosition(choice.to)) {
                 state.fleets.set(choice.index, option.to);
                 state.credits--;
                 return true;
@@ -113,6 +117,7 @@ final class BoardGame {
     }
 
     private List<Move> moves(int index) {
+        if (index < 0 || index >= state.fleets.size()) return List.of();
         Fleet fleet = state.fleets.get(index);
         BoardData.Region current = data.byRegion.get(fleet.regionId);
         BoardData.Port from = data.byPort.get(fleet.portId);
@@ -132,14 +137,14 @@ final class BoardGame {
             for (String dock : docks) {
                 if (data.byPort.get(dock).isolated() || (dock.equals(from.id) && id.equals(current.id))) continue;
                 String returnPort = gateway != null && gateway.equals(currentGateway) ? fleet.returnPortId : null;
-                result.add(new Move(index, fleet.portId, new Fleet(dock, id, returnPort), false));
+                result.add(new Move(index, fleet, new Fleet(dock, id, returnPort), false));
             }
         }
         if (currentGateway != null && isAmuletOrigin(fleet.returnPortId)) result.add(returnMove(index, fleet));
         if (from.amulet) {
             for (BoardData.Port port : data.amuletTargets) {
                 for (String id : port.routes) {
-                    result.add(new Move(index, fleet.portId, new Fleet(port.id, id, from.id), true));
+                    result.add(new Move(index, fleet, new Fleet(port.id, id, from.id), true));
                 }
             }
         }
@@ -148,7 +153,7 @@ final class BoardGame {
 
     private Move returnMove(int index, Fleet fleet) {
         BoardData.Port origin = data.byPort.get(fleet.returnPortId);
-        return new Move(index, fleet.portId, new Fleet(origin.id, origin.routes.get(0), null), true);
+        return new Move(index, fleet, new Fleet(origin.id, origin.routes.get(0), null), true);
     }
 
     private boolean isAmuletOrigin(String port) {
@@ -222,11 +227,11 @@ final class BoardGame {
 
     static final class Move {
         final int index;
-        final String from;
+        final Fleet from;
         final Fleet to;
         final boolean amulet;
 
-        Move(int index, String from, Fleet to, boolean amulet) {
+        Move(int index, Fleet from, Fleet to, boolean amulet) {
             this.index = index;
             this.from = from;
             this.to = to;

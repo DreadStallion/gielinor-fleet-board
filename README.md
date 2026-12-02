@@ -2,8 +2,10 @@
 
 Play a local fleet board game on top of the OSRS world map. The overlay displays
 72 board sections and highlights their boundaries as you approach them on land
-or at sea. Right-click a port to inspect fleet moves or a section to open its
-drop log. Fleets travel between sections that share a marked border, including
+or at sea. Right-click a numbered longship to select that fleet, or choose its
+icon in the **Ports** tab. Then choose a destination port and move the fleet to
+one of the connected sections. Right-click a section to open its drop log.
+Fleets travel between sections that share a marked border, including
 routes served by a section's local port. Enable RuneLite's Loot Tracker to record qualifying drops as you play.
 Progress is saved on the device for each character.
 
@@ -27,7 +29,7 @@ are rendered by the RuneLite client. Old School RuneScape is a Jagex game.
 1. Extrae el ZIP en una carpeta con permisos de escritura.
 2. En Windows, abre **Run Gielinor Plugin.cmd**. Desde una terminal puedes ejecutar `gradlew.bat run`. El proyecto se compiló con JDK 21 y usa Java 11 como objetivo de compilación.
 3. En el cliente de desarrollo, inicia sesión con tu personaje. Si usas una cuenta Jagex, abre **Jagex auth** y sigue la [guía de RuneLite](https://github.com/runelite/runelite/wiki/Using-Jagex-Accounts).
-4. Abre el mapa mundial de OSRS. Haz clic derecho en un puerto y elige **Fleet board**. Haz clic derecho en una sección y elige **Open drop log**.
+4. Abre el mapa mundial de OSRS. Haz clic derecho en un barco y elige **Select Fleet** con su número. Inspecciona un puerto con **Fleet board** y elige una sección de destino. Haz clic derecho en una sección y elige **Open drop log**.
 5. Acércate a una frontera en la superficie. Deberías ver las casillas doradas en el suelo. Puedes cambiar el color y activar o desactivar las capas desde la configuración de **Gielinor Fleet Board**.
 
 El cliente de desarrollo guarda su configuración en `.runelite-dev-home`, dentro de este proyecto. La primera ejecución descarga las dependencias de RuneLite y puede tardar varios minutos.

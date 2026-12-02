@@ -9,7 +9,9 @@ import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Area;
 import java.awt.geom.Point2D;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import javax.inject.Inject;
 import net.runelite.api.Client;
@@ -26,6 +28,7 @@ final class WorldBoard extends Overlay {
     private static final Color OPEN = new Color(118, 167, 127, 48);
     private static final Color COVERED = new Color(34, 28, 20, 84);
     private static final Color PERMANENT = new Color(155, 103, 210, 105);
+    private static final int SHIP_SIZE = 30;
     private final Client client;
     private final FleetBoardPlugin plugin;
     private final BoardConfig config;
@@ -66,25 +69,63 @@ final class WorldBoard extends Overlay {
             g.setColor(BOUNDARY);
             g.draw(data.boundaries);
             g.setTransform(before);
-            Map<String, Integer> stationed = new HashMap<>();
-            for (BoardGame.Fleet fleet : game.fleets()) stationed.merge(fleet.portId, 1, Integer::sum);
             for (BoardData.Port port : data.ports) {
                 Point2D spot = view.canvas(port.xy[0], port.xy[1]);
                 if (!view.clip.contains(spot)) continue;
-                int fleetCount = stationed.getOrDefault(port.id, 0);
-                int r = fleetCount > 0 ? 8 : view.scale >= 3 ? 5 : 3;
+                int r = view.scale >= 3 ? 5 : 3;
                 int x = (int) Math.round(spot.getX()), y = (int) Math.round(spot.getY());
                 g.setColor(new Color(29, 34, 34, 235));
                 g.fillOval(x - r, y - r, r * 2, r * 2);
-                g.setColor(fleetCount > 0 ? BOUNDARY : new Color(135, 211, 221));
+                g.setColor(new Color(135, 211, 221));
                 g.setStroke(new BasicStroke(1.25f));
                 g.drawOval(x - r, y - r, r * 2, r * 2);
-                if (fleetCount > 0) g.drawString(Integer.toString(fleetCount), x - 3, y + 4);
+            }
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            for (Map.Entry<Integer, Rectangle> marker : fleetMarkers(view, data, game).entrySet()) {
+                Rectangle box = marker.getValue();
+                g.drawImage(FleetIcons.ship(marker.getKey()), box.x, box.y, box.width, box.height, null);
             }
         } finally {
             g.dispose();
         }
         return null;
+    }
+
+    int fleetAt(Point mouse, Projection view) {
+        BoardGame game = plugin.game();
+        BoardData data = plugin.data();
+        if (game == null || data == null) return -1;
+        return fleetMarkers(view, data, game).entrySet().stream()
+            .filter(marker -> marker.getValue().contains(mouse.getX(), mouse.getY()))
+            .mapToInt(Map.Entry::getKey).findFirst().orElse(-1);
+    }
+
+    private Map<Integer, Rectangle> fleetMarkers(Projection view, BoardData data, BoardGame game) {
+        Map<Integer, Rectangle> markers = new LinkedHashMap<>();
+        Map<String, List<Integer>> stationed = new LinkedHashMap<>();
+        List<BoardGame.Fleet> fleets = game.fleets();
+        for (int index = 0; index < fleets.size(); index++) {
+            stationed.computeIfAbsent(fleets.get(index).portId, key -> new ArrayList<>()).add(index);
+        }
+        Rectangle bounds = view.clip.getBounds();
+        int step = SHIP_SIZE + 3;
+        stationed.forEach((id, group) -> {
+            BoardData.Port port = data.byPort.get(id);
+            Point2D anchor = view.canvas(port.xy[0], port.xy[1]);
+            if (!view.clip.contains(anchor)) return;
+            int width = group.size() * step - 3;
+            int left = Math.max(bounds.x, Math.min((int) anchor.getX() - width / 2, bounds.x + bounds.width - width));
+            int y = (int) anchor.getY();
+            for (int top : new int[]{y - SHIP_SIZE - 10, y + 10, y - 2 * SHIP_SIZE - 13, y + SHIP_SIZE + 13}) {
+                Rectangle row = new Rectangle(left, top, width, SHIP_SIZE);
+                if (!view.clip.contains(row) || markers.values().stream().anyMatch(row::intersects)) continue;
+                for (int offset = 0; offset < group.size(); offset++) {
+                    markers.put(group.get(offset), new Rectangle(left + offset * step, top, SHIP_SIZE, SHIP_SIZE));
+                }
+                break;
+            }
+        });
+        return markers;
     }
 
     BoardData.Port portAt(Point mouse, Projection view) {

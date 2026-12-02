@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultComboBoxModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -26,6 +27,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.JToggleButton;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import net.runelite.client.game.ItemManager;
@@ -45,6 +47,7 @@ final class BoardPanel extends PluginPanel {
     private final JLabel cash = new JLabel();
     private final JLabel carry = new JLabel();
     private final JLabel portSummary = new JLabel();
+    private final JLabel fleetLocation = new JLabel("Choose a fleet");
     private final JTabbedPane tabs = new JTabbedPane();
     private final JComboBox<String> sections = new JComboBox<>();
     private final JComboBox<String> ports = new JComboBox<>();
@@ -59,6 +62,10 @@ final class BoardPanel extends PluginPanel {
     private final JButton addGp = new JButton("Add GP");
     private final JButton importGame = new JButton("Import browser game");
     private final JButton reset = new JButton("Reset game");
+    private final List<JToggleButton> fleetButtons = new ArrayList<>();
+    private final List<String> sortedPorts;
+    private Set<String> reachablePorts = Set.of();
+    private int selectedFleet = -1;
     private String previousProfileStatus;
 
     BoardPanel(FleetBoardPlugin plugin, BoardData data, ItemManager icons) {
@@ -77,9 +84,12 @@ final class BoardPanel extends PluginPanel {
         add(tabs, BorderLayout.CENTER);
 
         data.regions.stream().sorted(Comparator.comparing(region -> region.name)).forEach(r -> sections.addItem(r.id));
-        data.ports.stream().sorted(Comparator.comparing(port -> port.name)).forEach(p -> ports.addItem(p.id));
+        sortedPorts = data.ports.stream().sorted(Comparator.comparing(port -> port.name)).map(p -> p.id)
+            .collect(java.util.stream.Collectors.toList());
+        sortedPorts.forEach(ports::addItem);
         sections.setRenderer(named(id -> data.byRegion.get(id).name));
-        ports.setRenderer(named(id -> data.byPort.get(id).name));
+        ports.setRenderer(named(id -> (reachablePorts.contains(id) ? "• " : "") + data.byPort.get(id).name));
+        ports.getAccessibleContext().setAccessibleName("Destination port");
         sections.setPrototypeDisplayValue(BoardGame.HOME_REGION);
         ports.setPrototypeDisplayValue(BoardGame.HOME_PORT);
         tables.setRenderer(named(label -> TABLES.getOrDefault(label, label)));
@@ -101,7 +111,22 @@ final class BoardPanel extends PluginPanel {
         tabs.addTab("Log", log);
 
         JPanel portTab = new JPanel(new BorderLayout(0, 6));
-        JPanel portHeader = new JPanel(new GridLayout(0, 1, 0, 4));
+        JPanel portHeader = column();
+        JPanel fleetPicker = new JPanel(new GridLayout(1, BoardGame.FLEET_COUNT, 3, 0));
+        for (int index = 0; index < BoardGame.FLEET_COUNT; index++) {
+            int choice = index;
+            JToggleButton ship = new JToggleButton(FleetIcons.button(index));
+            ship.setMargin(new java.awt.Insets(2, 0, 2, 0));
+            ship.addActionListener(event -> selectFleet(ship.isSelected() ? choice : -1));
+            fleetButtons.add(ship);
+            fleetPicker.add(ship);
+        }
+        fleetLocation.setAlignmentX(LEFT_ALIGNMENT);
+        fleetPicker.setAlignmentX(LEFT_ALIGNMENT);
+        ports.setAlignmentX(LEFT_ALIGNMENT);
+        portSummary.setAlignmentX(LEFT_ALIGNMENT);
+        portHeader.add(fleetLocation);
+        portHeader.add(fleetPicker);
         portHeader.add(ports);
         portHeader.add(portSummary);
         JScrollPane routeScroll = new JScrollPane(routes);
@@ -157,6 +182,44 @@ final class BoardPanel extends PluginPanel {
         tabs.setSelectedIndex(1);
     }
 
+    void selectFleet(int index) {
+        selectedFleet = index;
+        refreshFleetPicker(plugin.game());
+        renderRoutes();
+        tabs.setSelectedIndex(1);
+    }
+
+    private void refreshFleetPicker(BoardGame game) {
+        if (game == null) return;
+        List<BoardGame.Fleet> fleets = game.fleets();
+        for (int index = 0; index < fleetButtons.size(); index++) {
+            JToggleButton ship = fleetButtons.get(index);
+            String label = fleetLabel(fleets.get(index), index);
+            ship.setSelected(index == selectedFleet);
+            ship.setToolTipText(label);
+            ship.getAccessibleContext().setAccessibleName(label);
+        }
+        String selection = selectedFleet < 0 ? "Choose a fleet" : fleetLabel(fleets.get(selectedFleet), selectedFleet);
+        fleetLocation.setText(selection);
+        fleetLocation.setToolTipText(selection);
+        Set<String> eligible = game.destinations(selectedFleet);
+        if (eligible.equals(reachablePorts)) return;
+        reachablePorts = eligible;
+        Object inspected = ports.getSelectedItem();
+        List<String> ordered = new ArrayList<>(sortedPorts);
+        ordered.sort(Comparator.comparing(id -> !reachablePorts.contains(id)));
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>(ordered.toArray(new String[0]));
+        model.setSelectedItem(inspected);
+        ports.setModel(model);
+    }
+
+    private String fleetLabel(BoardGame.Fleet fleet, int index) {
+        BoardData.Port port = data.byPort.get(fleet.portId);
+        String location = port.routes.size() > 1 || !port.routes.get(0).equals(fleet.regionId)
+            ? data.byRegion.get(fleet.regionId).name : port.name;
+        return "Fleet " + (index + 1) + " · " + location;
+    }
+
     void refresh() {
         BoardGame game = plugin.game();
         if (game == null) return;
@@ -164,20 +227,23 @@ final class BoardPanel extends PluginPanel {
         if (!currentStatus.equals(previousProfileStatus)) {
             previousProfileStatus = currentStatus;
             message(currentStatus);
+            selectedFleet = -1;
         }
         cash.setText(String.format(Locale.ENGLISH, "%,d moves in bag", game.credits()));
         carry.setText(String.format(Locale.ENGLISH, "%,d GP carried forward", game.remainder()));
         roster.removeAll();
         int index = 0;
         for (BoardGame.Fleet fleet : game.fleets()) {
-            JLabel label = new JLabel("Fleet " + ++index + " · " + data.byPort.get(fleet.portId).name);
+            JLabel label = new JLabel(fleetLabel(fleet, index), FleetIcons.button(index), JLabel.LEFT);
             roster.add(label);
+            index++;
         }
         roster.revalidate();
         roster.repaint();
         addGp.setEnabled(plugin.ready());
         importGame.setEnabled(plugin.ready());
         reset.setEnabled(plugin.ready());
+        refreshFleetPicker(game);
         renderLog(true);
         renderRoutes();
     }
@@ -258,16 +324,22 @@ final class BoardPanel extends PluginPanel {
         long count = game.fleets().stream().filter(fleet -> port.id.equals(fleet.portId)).count();
         portSummary.setText(count + " stationed · " + game.credits() + " moves");
         routes.removeAll();
-        List<BoardGame.Move> moves = game.arrivals(port.id);
-        if (moves.isEmpty()) routes.add(new JLabel("No connected fleet"));
+        List<BoardGame.Move> moves = game.arrivals(port.id, selectedFleet);
+        if (moves.isEmpty()) routes.add(new JLabel(selectedFleet < 0 ? "Choose a fleet" : "No route for Fleet " + (selectedFleet + 1)));
         for (BoardGame.Move move : moves) {
-            String region = data.byRegion.get(move.to.regionId).name;
-            String label = moves.size() == 1 ? "Move fleet here" : "Move fleet to " + region;
+            BoardData.Region destination = data.byRegion.get(move.to.regionId);
+            String region = destination.name;
+            if (port.routes.size() > 1 || !port.routes.get(0).equals(move.to.regionId)) {
+                JLabel heading = new JLabel(region);
+                heading.setToolTipText(region);
+                routes.add(heading);
+            }
+            String label = "Move Fleet " + (move.index + 1) + " here";
             JButton route = new JButton(label);
             route.setToolTipText(region + (move.amulet ? " · Sailor’s amulet" : " · Sailing"));
             route.setEnabled(plugin.ready() && game.credits() > 0);
             route.addActionListener(event -> {
-                if (plugin.change(() -> game.move(move))) message("Fleet moved to " + port.name + ".");
+                if (plugin.change(() -> game.move(move))) message("Fleet " + (move.index + 1) + " moved to " + port.name + ".");
             });
             JPanel line = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 3));
             route.setPreferredSize(new Dimension(174, route.getPreferredSize().height));

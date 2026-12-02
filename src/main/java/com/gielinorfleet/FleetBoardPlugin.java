@@ -267,24 +267,31 @@ public class FleetBoardPlugin extends Plugin {
         WorldBoard.Projection view = worldBoard.projection();
         Point mouse = client.getMouseCanvasPosition();
         if (view == null || !view.clip.contains(mouse.getX(), mouse.getY())) return;
+        int fleet = worldBoard.fleetAt(mouse, view);
+        if (fleet >= 0) {
+            client.createMenuEntry(-1).setOption("Select Fleet " + (fleet + 1)).setType(MenuAction.RUNELITE)
+                .onClick(ignored -> showPanel(null, null, fleet));
+            return;
+        }
         BoardData.Port port = worldBoard.portAt(mouse, view);
         Point2D tile = view.world(mouse);
         BoardData.Region region = data.regionAt(tile.getX(), tile.getY());
         if (region != null) {
             client.createMenuEntry(-1).setOption("Open drop log").setTarget(region.name).setType(MenuAction.RUNELITE)
-                .onClick(ignored -> showPanel(region.id, null));
+                .onClick(ignored -> showPanel(region.id, null, -1));
         }
         if (port != null) {
             client.createMenuEntry(-1).setOption("Fleet board").setTarget(port.name).setType(MenuAction.RUNELITE)
-                .onClick(ignored -> showPanel(null, port.id));
+                .onClick(ignored -> showPanel(null, port.id, -1));
         }
     }
 
-    private void showPanel(String region, String port) {
+    private void showPanel(String region, String port, int fleet) {
         SwingUtilities.invokeLater(() -> {
             if (panel == null || button == null) return;
             if (region != null) panel.selectRegion(region);
             if (port != null) panel.selectPort(port);
+            if (fleet >= 0) panel.selectFleet(fleet);
             toolbar.openPanel(button);
         });
     }

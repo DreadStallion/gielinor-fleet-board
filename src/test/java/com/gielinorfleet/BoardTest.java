@@ -37,17 +37,33 @@ public final class BoardTest {
         assertEquals(61, data.ports.size());
         assertEquals(4, game.fleets().stream().filter(f -> f.portId.equals("etceteria")).count());
         assertEquals(2, data.regions.stream().filter(game::isOpen).count());
-        BoardGame.Move route = game.arrivals("waterbirth").get(0);
+        assertTrue(game.arrivals("waterbirth", -1).isEmpty());
+        BoardGame.Move route = game.arrivals("waterbirth", 2).get(0);
+        assertEquals(2, route.index);
         assertFalse(game.move(route));
         assertTrue(game.deposit(250_000));
         assertEquals(0, game.credits());
         assertTrue(game.deposit(1_100_000));
         assertEquals(350_000, game.remainder());
         assertTrue(game.move(route));
+        assertEquals("waterbirth", game.fleets().get(2).portId);
+        assertEquals("etceteria", game.fleets().get(0).portId);
+        assertEquals("etceteria", game.fleets().get(1).portId);
+        assertEquals("etceteria", game.fleets().get(3).portId);
         assertFalse(game.move(route));
-        assertTrue(game.move(game.arrivals("lunar-dock").get(0)));
+        assertTrue(game.move(game.arrivals("lunar-dock", 2).get(0)));
         assertEquals(0, game.credits());
         assertTrue(game.isOpen(data.byRegion.get("lunar-isle")));
+    }
+
+    @Test
+    public void shipsHaveDistinctBundledIcons() {
+        Set<Integer> sailColours = new java.util.HashSet<>();
+        for (int index = 0; index < BoardGame.FLEET_COUNT; index++) {
+            sailColours.add(FleetIcons.ship(index).getRGB(22, 28));
+            assertEquals(28, FleetIcons.button(index).getIconWidth());
+        }
+        assertEquals(BoardGame.FLEET_COUNT, sailColours.size());
     }
 
     @Test
@@ -57,11 +73,12 @@ public final class BoardTest {
         start.credits = 2;
         start.fleets.set(0, new BoardGame.Fleet("port-roberts", "port-roberts", null));
         assertTrue(game.load(start));
-        assertEquals(4, game.arrivals("phasmatys").size());
-        assertTrue(game.move(game.arrivals("phasmatys").get(0)));
+        assertEquals(4, game.arrivals("phasmatys", 0).size());
+        assertTrue(game.arrivals("phasmatys", 1).isEmpty());
+        assertTrue(game.move(game.arrivals("phasmatys", 0).get(0)));
         assertTrue(game.isOpen(data.byRegion.get(game.fleets().get(0).regionId)));
         assertEquals("port-roberts", game.fleets().get(0).returnPortId);
-        assertTrue(game.move(game.arrivals("port-roberts").get(0)));
+        assertTrue(game.move(game.arrivals("port-roberts", 0).get(0)));
         assertEquals("port-roberts", game.fleets().get(0).portId);
     }
 
@@ -83,7 +100,7 @@ public final class BoardTest {
             state.fleets.remove(BoardGame.FLEET_COUNT);
             state.credits = 2;
             assertTrue(game.load(state));
-            BoardGame.Move arrival = game.arrivals("piscatoris").get(0);
+            BoardGame.Move arrival = game.arrivals("piscatoris", 0).get(0);
             assertEquals(0, arrival.index);
             assertEquals("kandarin-norte", arrival.to.regionId);
             assertTrue(game.move(arrival));
@@ -91,8 +108,8 @@ public final class BoardTest {
             assertTrue(game.isOpen(data.byRegion.get("kandarin-norte")));
             assertTrue(game.isOpen(data.byRegion.get("fremennik-isles")));
             assertTrue(game.isOpen(data.byRegion.get("grand-exchange")));
-            BoardGame.Move back = game.arrivals(neighbor.portId).stream()
-                .filter(move -> move.index == 0 && move.to.regionId.equals(neighbor.regionId)).findFirst().orElseThrow();
+            BoardGame.Move back = game.arrivals(neighbor.portId, 0).stream()
+                .filter(move -> move.to.regionId.equals(neighbor.regionId)).findFirst().orElseThrow();
             assertTrue(game.move(back));
             assertEquals(neighbor.portId, game.fleets().get(0).portId);
         }
@@ -101,7 +118,7 @@ public final class BoardTest {
             remote.fleets.set(i, new BoardGame.Fleet("grimstone", "grimstone", null));
         }
         assertTrue(game.load(remote));
-        assertTrue(game.arrivals("piscatoris").isEmpty());
+        assertTrue(game.arrivals("piscatoris", 0).isEmpty());
         assertTrue(game.borderConnections("fossil-dock").isEmpty());
 
         BoardGame.State emptyGateway = BoardGame.fresh();
@@ -109,7 +126,7 @@ public final class BoardTest {
         emptyGateway.unlocked.add("kandarin-norte");
         assertTrue(game.load(emptyGateway));
         assertTrue(game.isOpen(data.byRegion.get("kandarin-norte")));
-        assertTrue(game.arrivals("prifddinas").isEmpty());
+        assertTrue(game.arrivals("prifddinas", 0).isEmpty());
     }
 
     @Test
