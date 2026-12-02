@@ -1,0 +1,135 @@
+package com.gielinorfleet;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import java.awt.Rectangle;
+import java.awt.geom.Area;
+import java.awt.geom.Point2D;
+import java.io.Reader;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.runelite.api.Point;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public final class BoardTest {
+    private static final Gson GSON = new Gson();
+    private static BoardData data;
+    private static LootMatcher loot;
+
+    @BeforeClass
+    public static void loadBoard() throws Exception {
+        data = BoardData.load(GSON);
+        try (Reader reader = BoardData.resource("loot.json")) {
+            JsonObject index = GSON.fromJson(reader, JsonObject.class);
+            data.loadLogs(index);
+            loot = new LootMatcher(data, index);
+        }
+    }
+
+    @Test
+    public void startsInFremennikAndMovesOneConnectedFleet() {
+        BoardGame game = new BoardGame(data);
+        assertEquals(72, data.regions.size());
+        assertEquals(61, data.ports.size());
+        assertEquals(4, game.fleets().stream().filter(f -> f.portId.equals("etceteria")).count());
+        assertEquals(2, data.regions.stream().filter(game::isOpen).count());
+        BoardGame.Move route = game.arrivals("waterbirth").get(0);
+        assertFalse(game.move(route));
+        assertTrue(game.deposit(250_000));
+        assertEquals(0, game.credits());
+        assertTrue(game.deposit(1_100_000));
+        assertEquals(350_000, game.remainder());
+        assertTrue(game.move(route));
+        assertFalse(game.move(route));
+        assertTrue(game.move(game.arrivals("lunar-dock").get(0)));
+        assertEquals(0, game.credits());
+        assertTrue(game.isOpen(data.byRegion.get("lunar-isle")));
+    }
+
+    @Test
+    public void singleAmuletFleetCanEnterFourSectionsAndReturn() {
+        BoardGame game = new BoardGame(data);
+        BoardGame.State start = BoardGame.fresh();
+        start.credits = 2;
+        start.fleets.set(0, new BoardGame.Fleet("port-roberts", "port-roberts", null));
+        assertTrue(game.load(start));
+        assertEquals(4, game.arrivals("phasmatys").size());
+        assertTrue(game.move(game.arrivals("phasmatys").get(0)));
+        assertTrue(game.isOpen(data.byRegion.get(game.fleets().get(0).regionId)));
+        assertEquals("port-roberts", game.fleets().get(0).returnPortId);
+        assertTrue(game.move(game.arrivals("port-roberts").get(0)));
+        assertEquals("port-roberts", game.fleets().get(0).portId);
+    }
+
+    @Test
+    public void preRollAndSharedLootUseTheSameCatalog() {
+        assertTrue(data.logs.get("grimstone").items.get("Dragon metal sheet").containsKey("Pre-roll"));
+        assertTrue(data.logs.get("kourend-norte").items.get("Phoenix").containsKey("Pre-roll"));
+        assertEquals("Dragon axe", loot.match("Reward cart (Wintertodt)", null, 6739, "Dragon axe", 1630, 3940));
+        assertEquals("Dragon metal sheet", loot.match("Frost dragon", 14922, 31996, "Dragon metal sheet", 2900, 4070));
+        assertNull(loot.match("Frost dragon", 14922, 31996, "Dragon metal sheet", 3222, 3218));
+        assertNull(loot.match("Frost dragon", 14922, 1155, "Bronze full helm", 2900, 4070));
+        assertTrue(data.logs.get("fremennik-isles").items.containsKey("Draconic visage"));
+        assertTrue(data.logs.get("grimstone").items.containsKey("Draconic visage"));
+        assertEquals("Draconic visage", loot.match("Frost dragon", null, 11286, "Draconic visage", 2900, 4070));
+        BoardGame game = new BoardGame(data);
+        assertTrue(game.recordLoot(Set.of("Draconic visage")));
+        assertTrue(game.recorded("Draconic visage"));
+        assertFalse(game.record("fremennik-isles", "Draconic visage", false));
+        assertFalse(game.unlock("grimstone"));
+        assertTrue(game.unlock("the-graveyard"));
+        assertTrue(game.isOpen(data.byRegion.get("the-graveyard")));
+    }
+
+    @Test
+    public void browserExportImportsProgressAndValidatesPositions() {
+        BoardGame.State old = BoardGame.fresh();
+        old.credits = 7;
+        old.remainderGp = 43;
+        JsonObject export = new JsonObject();
+        export.addProperty("version", 7);
+        export.addProperty("map", "Gielinor");
+        export.add("fleetState", GSON.toJsonTree(old));
+        export.add("regions", GSON.toJsonTree(List.of(Map.of("id", "grimstone", "permanentlyUnlocked", false,
+            "dropLog", Map.of("recorded", List.of("Dragon metal sheet", "Bronze full helm"))))));
+        BoardGame game = new BoardGame(data);
+        assertTrue(game.load(BoardGame.importBrowser(GSON, export, data)));
+        assertEquals(7, game.credits());
+        assertEquals(43, game.remainder());
+        assertTrue(game.recorded("Dragon metal sheet"));
+        assertFalse(game.recorded("Bronze full helm"));
+        old.fleets.set(0, new BoardGame.Fleet("etceteria", "grimstone", null));
+        assertFalse(game.load(old));
+        BoardGame restored = new BoardGame(data);
+        assertTrue(restored.load(GSON.fromJson(game.save(GSON), BoardGame.State.class)));
+        assertTrue(restored.recorded("Dragon metal sheet"));
+    }
+
+    @Test
+    public void worldMapUsesNativeTileScaleAndGroundTilesStayBesideTheSameBorders() {
+        Rectangle bounds = new Rectangle(54, 7, 822, 442);
+        Point center = new Point(3223, 3220);
+        WorldBoard.Projection view = new WorldBoard.Projection(new Area(bounds), bounds, center, 4);
+        Point2D screen = view.canvas(3224, 3218);
+        assertEquals(472, screen.getX(), 0.1);
+        assertEquals(235, screen.getY(), 0.1);
+        Point2D world = view.world(new Point((int) screen.getX(), (int) screen.getY()));
+        assertEquals(3224.5, world.getX(), 0.1);
+        assertEquals(3218.5, world.getY(), 0.1);
+        assertEquals("grand-exchange", data.regionAt(3173.5, 3491.5).id);
+        assertTrue(data.tiles.values().stream().mapToInt(tiles -> tiles.length).sum() > 40_000);
+        int samples = 0;
+        for (double[][] edge : data.edges) {
+            if (edge.length < 2) continue;
+            int x = (int) Math.floor((edge[0][0] + edge[1][0]) / 2);
+            int y = (int) Math.floor((edge[0][1] + edge[1][1]) / 2);
+            int[] chunk = data.tiles.get((x >> 6) * 256 + (y >> 6));
+            if (chunk != null && Arrays.binarySearch(chunk, ((x & 63) << 6) | (y & 63)) >= 0) samples++;
+        }
+        assertTrue(samples > data.edges.length * .98);
+    }
+}
