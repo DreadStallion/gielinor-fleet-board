@@ -276,7 +276,9 @@ final class BoardPanel extends PluginPanel {
         }
         routeSections(port.routes.size() == 1 ? "Port section" : "Port sections", port.routes);
         List<String> borders = game.borderConnections(port.id);
-        if (!borders.isEmpty()) routeSections(borders.size() + " bordering sections", borders);
+        if (!borders.isEmpty()) {
+            routeSections(borders.size() == 1 ? "1 bordering section" : borders.size() + " bordering sections", borders);
+        }
         routes.revalidate();
         routes.repaint();
     }
