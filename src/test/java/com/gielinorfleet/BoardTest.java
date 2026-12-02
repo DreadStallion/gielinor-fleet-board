@@ -34,7 +34,7 @@ public final class BoardTest {
     public void startsInFremennikAndMovesOneConnectedFleet() {
         BoardGame game = new BoardGame(data);
         assertEquals(72, data.regions.size());
-        assertEquals(61, data.ports.size());
+        assertEquals(73, data.ports.size());
         assertEquals(4, game.fleets().stream().filter(f -> f.portId.equals("etceteria")).count());
         assertEquals(2, data.regions.stream().filter(game::isOpen).count());
         assertTrue(game.arrivals("waterbirth", -1).isEmpty());
@@ -64,6 +64,37 @@ public final class BoardTest {
             assertEquals(28, FleetIcons.button(index).getIconWidth());
         }
         assertEquals(BoardGame.FLEET_COUNT, sailColours.size());
+    }
+
+    @Test
+    public void boardMooringsUnlockOnlyTheirOwnSections() {
+        int moorings = 0;
+        for (BoardData.Region region : data.regions) {
+            if (!region.alwaysOpen) assertFalse(region.name, region.portIds.isEmpty());
+            for (String id : region.portIds) {
+                if (!id.equals(region.id + "-mooring")) continue;
+                BoardData.Port port = data.byPort.get(id);
+                assertEquals("board", port.kind);
+                assertEquals(List.of(region.id), port.routes);
+                assertEquals(region, data.regionAt(port.xy[0], port.xy[1]));
+                moorings++;
+            }
+        }
+        assertEquals(12, moorings);
+
+        BoardGame game = new BoardGame(data);
+        BoardGame.State start = BoardGame.fresh();
+        start.credits = 1;
+        start.fleets.set(2, new BoardGame.Fleet("piscarilius", "kourend-costa", null));
+        assertTrue(game.load(start));
+        String mooring = "kourend-interior-mooring";
+        assertTrue(game.arrivals(mooring, 0).isEmpty());
+        assertTrue(game.move(game.arrivals(mooring, 2).get(0)));
+        assertEquals(mooring, game.fleets().get(2).portId);
+        assertEquals("etceteria", game.fleets().get(0).portId);
+        assertEquals(0, game.credits());
+        assertTrue(game.isOpen(data.byRegion.get("kourend-interior")));
+        assertFalse(game.isOpen(data.byRegion.get("kourend-norte")));
     }
 
     @Test

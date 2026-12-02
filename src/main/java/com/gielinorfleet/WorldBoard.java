@@ -4,6 +4,7 @@ import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics2D;
+import java.awt.Polygon;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.AffineTransform;
@@ -74,11 +75,19 @@ final class WorldBoard extends Overlay {
                 if (!view.clip.contains(spot)) continue;
                 int r = view.scale >= 3 ? 5 : 3;
                 int x = (int) Math.round(spot.getX()), y = (int) Math.round(spot.getY());
-                g.setColor(new Color(29, 34, 34, 235));
-                g.fillOval(x - r, y - r, r * 2, r * 2);
-                g.setColor(new Color(135, 211, 221));
                 g.setStroke(new BasicStroke(1.25f));
-                g.drawOval(x - r, y - r, r * 2, r * 2);
+                if ("board".equals(port.kind)) {
+                    Polygon marker = new Polygon(new int[]{x, x + r, x, x - r}, new int[]{y - r, y, y + r, y}, 4);
+                    g.setColor(new Color(74, 52, 31));
+                    g.fillPolygon(marker);
+                    g.setColor(BOUNDARY);
+                    g.drawPolygon(marker);
+                } else {
+                    g.setColor(new Color(29, 34, 34, 235));
+                    g.fillOval(x - r, y - r, r * 2, r * 2);
+                    g.setColor(new Color(135, 211, 221));
+                    g.drawOval(x - r, y - r, r * 2, r * 2);
+                }
             }
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
             for (Map.Entry<Integer, Rectangle> marker : fleetMarkers(view, data, game).entrySet()) {

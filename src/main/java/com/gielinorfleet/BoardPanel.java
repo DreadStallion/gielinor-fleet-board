@@ -324,6 +324,7 @@ final class BoardPanel extends PluginPanel {
         long count = game.fleets().stream().filter(fleet -> port.id.equals(fleet.portId)).count();
         portSummary.setText(count + " stationed · " + game.credits() + " moves");
         routes.removeAll();
+        if ("board".equals(port.kind)) routes.add(new JLabel("Board mooring"));
         List<BoardGame.Move> moves = game.arrivals(port.id, selectedFleet);
         if (moves.isEmpty()) routes.add(new JLabel(selectedFleet < 0 ? "Choose a fleet" : "No route for Fleet " + (selectedFleet + 1)));
         for (BoardGame.Move move : moves) {
