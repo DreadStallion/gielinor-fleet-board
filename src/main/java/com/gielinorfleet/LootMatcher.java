@@ -64,12 +64,7 @@ final class LootMatcher {
         }
         Set<String> sourceNames = new LinkedHashSet<>();
         if (npc != null) sourceNames.addAll(array(index.getAsJsonObject("npcIds"), npc.toString()));
-        if (sourceNames.isEmpty()) {
-            String exact = key(source);
-            String base = exact.replaceFirst("(?:\\s*[:\\-]\\s*|\\s*\\()(?:challenge mode|hard mode|entry mode|normal mode|expert mode|expert|normal)\\)?$", "");
-            sourceNames.addAll(ALIASES.getOrDefault(base, List.of()));
-            sourceNames.addAll(sources.getOrDefault(exact, sources.getOrDefault(base, Set.of())));
-        }
+        if (sourceNames.isEmpty()) sourceNames.addAll(identifySources(source));
         String chunk = Integer.toString((x >> 6) * 256 + (y >> 6));
         List<String> surface = array(index.getAsJsonObject("surface"), chunk);
         BoardData.Region location = board.regionAt(x + .5, y + .5);
@@ -87,6 +82,28 @@ final class LootMatcher {
             }
         }
         return matched.size() == 1 ? matched.iterator().next() : null;
+    }
+
+    String matchHistory(String source, int itemId) {
+        Set<String> matched = new LinkedHashSet<>();
+        for (String article : identifySources(source)) {
+            List<String> areas = array(index.getAsJsonObject("knownAreas"), article);
+            if (areas.isEmpty()) continue;
+            Map<String, Set<String>> rewards = eligible.getOrDefault(article, Map.of());
+            for (String item : array(index.getAsJsonObject("itemIds"), Integer.toString(itemId))) {
+                if (rewards.getOrDefault(item, Set.of()).containsAll(areas)) matched.add(item);
+            }
+        }
+        return matched.size() == 1 ? matched.iterator().next() : null;
+    }
+
+    private Set<String> identifySources(String source) {
+        String exact = key(source);
+        String base = exact.replaceFirst("(?:\\s*[:\\-]\\s*|\\s*\\()(?:challenge mode|hard mode|entry mode|normal mode|expert mode|expert|normal)\\)?$", "");
+        Set<String> result = new LinkedHashSet<>(ALIASES.getOrDefault(base, List.of()));
+        result.addAll(array(index.getAsJsonObject("sourceAliases"), base));
+        result.addAll(sources.getOrDefault(exact, sources.getOrDefault(base, Set.of())));
+        return result;
     }
 
     private static List<String> array(JsonObject map, String key) {

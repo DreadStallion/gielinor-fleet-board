@@ -1,6 +1,7 @@
 package com.gielinorfleet;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
@@ -99,9 +100,13 @@ final class BoardGame {
         Set<String> neighbors = new LinkedHashSet<>();
         for (String id : port.routes) neighbors.addAll(data.byRegion.get(id).neighbors);
         neighbors.removeAll(port.routes);
-        neighbors.removeIf(id -> data.byRegion.get(id).alwaysOpen
+        neighbors.removeIf(id -> !canStationFleets(data.byRegion.get(id))
             || data.amuletTargets.stream().anyMatch(target -> target.isolated() && target.routes.contains(id)));
         return new ArrayList<>(neighbors);
+    }
+
+    private static boolean canStationFleets(BoardData.Region region) {
+        return !region.alwaysOpen || !region.portIds.isEmpty();
     }
 
     synchronized boolean move(Move choice) {
@@ -129,7 +134,7 @@ final class BoardGame {
         List<Move> result = new ArrayList<>();
         for (String id : reachable) {
             BoardData.Region section = data.byRegion.get(id);
-            if (section.alwaysOpen) continue;
+            if (!canStationFleets(section)) continue;
             String gateway = data.gateways.get(section.group);
             Set<String> docks = new LinkedHashSet<>(section.portIds);
             String access = gateway != null ? gateway : section.accessPortId;
@@ -179,6 +184,29 @@ final class BoardGame {
     }
 
     synchronized String save(Gson gson) { return gson.toJson(state); }
+
+    synchronized JsonObject snapshot(Gson gson) { return gson.toJsonTree(state).getAsJsonObject(); }
+
+    synchronized String exportBrowser(Gson gson) {
+        JsonObject export = new JsonObject();
+        export.addProperty("version", 7);
+        export.addProperty("map", "Gielinor");
+        export.add("fleetState", snapshot(gson));
+        JsonArray sections = new JsonArray();
+        for (BoardData.Region region : data.regions) {
+            JsonObject section = new JsonObject();
+            section.addProperty("id", region.id);
+            section.addProperty("permanentlyUnlocked", unlocked(region.id));
+            JsonArray recorded = new JsonArray();
+            data.logs.get(region.id).items.keySet().stream().filter(state.items::contains).forEach(recorded::add);
+            JsonObject log = new JsonObject();
+            log.add("recorded", recorded);
+            section.add("dropLog", log);
+            sections.add(section);
+        }
+        export.add("regions", sections);
+        return gson.toJson(export);
+    }
 
     static State importBrowser(Gson gson, JsonObject browser, BoardData board) {
         if (!browser.has("version") || browser.get("version").getAsInt() != 7

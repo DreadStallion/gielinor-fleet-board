@@ -3,6 +3,7 @@ package com.gielinorfleet;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.annotations.SerializedName;
 import java.awt.geom.Path2D;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -102,11 +103,14 @@ final class BoardData {
     static final class Region {
         String id;
         String name;
+        @SerializedName("short")
+        String shortName;
         String group;
         boolean alwaysOpen;
         String accessPortId;
         List<String> portIds;
         List<String> neighbors;
+        double[] label;
         double[][][] rings;
         transient Path2D.Double shape;
     }

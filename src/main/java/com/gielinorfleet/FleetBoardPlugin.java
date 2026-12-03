@@ -1,6 +1,8 @@
 package com.gielinorfleet;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.inject.Provides;
 import java.awt.Color;
@@ -8,6 +10,7 @@ import java.awt.Graphics2D;
 import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.Reader;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.StandardCopyOption;
@@ -16,7 +19,9 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import javax.inject.Inject;
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.ChatMessageType;
@@ -61,6 +66,7 @@ public class FleetBoardPlugin extends Plugin {
         "SEASONAL", "DEADMAN", "TOURNAMENT_WORLD", "BETA_WORLD", "FRESH_START_WORLD", "QUEST_SPEEDRUNNING");
     // The chunk RuneLite's Loot Tracker uses for the Wintertodt Reward Cart.
     private static final int WINTERTODT_CHUNK = 6461;
+    static Function<FleetBoardPlugin, BoardView> developmentView;
     @Inject private Client client;
     @Inject private ClientThread clientThread;
     @Inject private OverlayManager overlayManager;
@@ -69,11 +75,12 @@ public class FleetBoardPlugin extends Plugin {
     @Inject private ClientToolbar toolbar;
     @Inject private ItemManager items;
     @Inject private Gson gson;
+    @Inject private ConfigManager configurations;
     private volatile BoardData data;
     private volatile BoardGame game;
     private LootMatcher loot;
     private ExecutorService io;
-    private BoardPanel panel;
+    private BoardView boardView;
     private NavigationButton button;
     private String profile;
     private volatile boolean ready;
@@ -102,6 +109,12 @@ public class FleetBoardPlugin extends Plugin {
                 BoardData loaded = BoardData.load(gson);
                 JsonObject index = gson.fromJson(boardReader, JsonObject.class);
                 loaded.loadLogs(index);
+                BufferedImage background;
+                try (InputStream map = BoardData.class.getResourceAsStream("/gielinor-map.jpg")) {
+                    if (map == null) throw new IOException("Missing Gielinor map");
+                    background = ImageIO.read(map);
+                    if (background == null) throw new IOException("Could not decode the Gielinor map");
+                }
                 synchronized (this) {
                     if (started != generation) return;
                     loot = new LootMatcher(loaded, index);
@@ -109,7 +122,7 @@ public class FleetBoardPlugin extends Plugin {
                     data = loaded;
                 }
                 LOG.info("Gielinor Fleet Board loaded {} sections and {} port markers.", loaded.regions.size(), loaded.ports.size());
-                SwingUtilities.invokeLater(() -> installPanel(started, loaded));
+                SwingUtilities.invokeLater(() -> installPanel(started, loaded, background));
                 clientThread.invoke(this::refreshProfile);
             } catch (IOException | RuntimeException error) {
                 LOG.warn("Could not load the fleet board catalog", error);
@@ -117,10 +130,11 @@ public class FleetBoardPlugin extends Plugin {
         });
     }
 
-    private synchronized void installPanel(int started, BoardData loaded) {
+    private synchronized void installPanel(int started, BoardData loaded, BufferedImage background) {
         if (started != generation) return;
-        panel = new BoardPanel(this, loaded, items);
-        button = NavigationButton.builder().tooltip("Gielinor Fleet Board").priority(8).icon(icon()).panel(panel).build();
+        boardView = developmentView == null ? new BoardWindow(this, loaded, items, background) : developmentView.apply(this);
+        button = NavigationButton.builder().tooltip("Gielinor Fleet Board").priority(8).icon(icon())
+            .onClick(() -> showPanel(null, null, -1)).build();
         toolbar.addNavigation(button);
     }
 
@@ -139,9 +153,11 @@ public class FleetBoardPlugin extends Plugin {
         overlayManager.remove(worldBoard);
         overlayManager.remove(groundBorders);
         NavigationButton old = button;
+        BoardView oldView = boardView;
         button = null;
-        panel = null;
+        boardView = null;
         if (old != null) SwingUtilities.invokeLater(() -> toolbar.removeNavigation(old));
+        if (oldView != null) SwingUtilities.invokeLater(oldView::dispose);
     }
 
     @Subscribe
@@ -288,11 +304,7 @@ public class FleetBoardPlugin extends Plugin {
 
     private void showPanel(String region, String port, int fleet) {
         SwingUtilities.invokeLater(() -> {
-            if (panel == null || button == null) return;
-            if (region != null) panel.selectRegion(region);
-            if (port != null) panel.selectPort(port);
-            if (fleet >= 0) panel.selectFleet(fleet);
-            toolbar.openPanel(button);
+            if (boardView != null) boardView.open(region, port, fleet);
         });
     }
 
@@ -300,6 +312,18 @@ public class FleetBoardPlugin extends Plugin {
     BoardGame game() { return game; }
     boolean ready() { return ready; }
     String profileStatus() { return profileStatus; }
+
+    synchronized String boardSnapshot() {
+        JsonObject snapshot = new JsonObject();
+        snapshot.addProperty("ready", ready);
+        snapshot.addProperty("status", profileStatus);
+        snapshot.add("state", game == null ? gson.toJsonTree(BoardGame.fresh()) : game.snapshot(gson));
+        return gson.toJson(snapshot);
+    }
+
+    synchronized String exportGame() {
+        return ready ? game.exportBrowser(gson) : null;
+    }
 
     synchronized boolean change(BooleanSupplier mutation) {
         if (!ready || game == null || !mutation.getAsBoolean()) return false;
@@ -336,6 +360,56 @@ public class FleetBoardPlugin extends Plugin {
         }
     }
 
+    void syncLootTracker() {
+        clientThread.invoke(() -> {
+            synchronized (this) {
+                if (!ready || !standardWorld()) {
+                    message("Log in on a regular world to sync Loot Tracker.");
+                    return;
+                }
+                String rsProfile = configurations.getRSProfileKey();
+                if (rsProfile == null) {
+                    message("No Loot Tracker profile is available for this character.");
+                    return;
+                }
+                int started = generation;
+                String selected = profile;
+                LootMatcher matcher = loot;
+                io.execute(() -> readTrackedLoot(started, selected, rsProfile, matcher));
+            }
+        });
+    }
+
+    private void readTrackedLoot(int started, String selected, String rsProfile, LootMatcher matcher) {
+        Set<String> history = new LinkedHashSet<>();
+        for (String key : configurations.getRSProfileConfigurationKeys("loottracker", rsProfile, "drops_")) {
+            String saved = configurations.getConfiguration("loottracker", rsProfile, key);
+            if (saved == null) continue;
+            try {
+                JsonObject record = gson.fromJson(saved, JsonObject.class);
+                if (record == null || !record.has("type") || !record.has("name") || !record.has("drops")) continue;
+                if (!Set.of("NPC", "EVENT", "PICKPOCKET").contains(record.get("type").getAsString())) continue;
+                String source = record.get("name").getAsString();
+                JsonArray drops = record.getAsJsonArray("drops");
+                for (int i = 0; i + 1 < drops.size(); i += 2) {
+                    JsonElement quantity = drops.get(i + 1);
+                    if (quantity.getAsInt() <= 0) continue;
+                    String item = matcher.matchHistory(source, drops.get(i).getAsInt());
+                    if (item != null) history.add(item);
+                }
+            } catch (RuntimeException error) {
+                LOG.debug("Ignored an unreadable Loot Tracker record.");
+            }
+        }
+        synchronized (this) {
+            if (generation != started || !selected.equals(profile) || !ready) return;
+            long added = history.stream().filter(item -> !game.recorded(item)).count();
+            change(() -> game.recordLoot(history));
+            message(added == 0 ? "No new items to check off."
+                : "Checked off " + added + (added == 1 ? " item." : " items."));
+        }
+    }
+
     private void saveProfile(String selected, String contents) {
         try {
             Filepath directory = getPluginDirectory();
@@ -359,11 +433,22 @@ public class FleetBoardPlugin extends Plugin {
     }
 
     private void refreshPanel() {
-        SwingUtilities.invokeLater(() -> { if (panel != null) panel.refresh(); });
+        SwingUtilities.invokeLater(() -> {
+            if (boardView != null) boardView.refresh();
+        });
     }
 
     private void message(String text) {
-        SwingUtilities.invokeLater(() -> { if (panel != null) panel.message(text); });
+        SwingUtilities.invokeLater(() -> {
+            if (boardView != null) boardView.message(text);
+        });
+    }
+
+    interface BoardView {
+        void open(String region, String port, int fleet);
+        void refresh();
+        void message(String text);
+        void dispose();
     }
 
     private static BufferedImage icon() {

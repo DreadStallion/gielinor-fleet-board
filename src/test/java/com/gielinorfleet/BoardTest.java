@@ -57,6 +57,24 @@ public final class BoardTest {
     }
 
     @Test
+    public void baseStaysOpenAfterLastFleetLeavesAndCanBeReachedAgain() {
+        BoardGame game = new BoardGame(data);
+        BoardGame.State state = BoardGame.fresh();
+        BoardGame.Fleet remote = new BoardGame.Fleet("grimstone", "grimstone", null);
+        for (int i = 1; i < BoardGame.FLEET_COUNT; i++) state.fleets.set(i, remote);
+        state.credits = 2;
+        assertTrue(game.load(state));
+        assertTrue(game.move(game.arrivals("piscatoris", 0).get(0)));
+        assertTrue(game.fleets().stream().noneMatch(fleet -> BoardGame.HOME_REGION.equals(fleet.regionId)));
+
+        BoardGame restored = new BoardGame(data);
+        assertTrue(restored.load(GSON.fromJson(game.save(GSON), BoardGame.State.class)));
+        assertTrue(restored.isOpen(data.byRegion.get(BoardGame.HOME_REGION)));
+        assertTrue(restored.move(restored.arrivals(BoardGame.HOME_PORT, 0).get(0)));
+        assertFalse(restored.isOpen(data.byRegion.get("kandarin-norte")));
+    }
+
+    @Test
     public void shipsHaveDistinctBundledIcons() {
         Set<Integer> sailColours = new java.util.HashSet<>();
         for (int index = 0; index < BoardGame.FLEET_COUNT; index++) {
@@ -181,6 +199,21 @@ public final class BoardTest {
     }
 
     @Test
+    public void activityUniquesUseRewardSourcesAndEventAliases() {
+        assertTrue(data.logs.get("morytania-pantano").items.get("Dharok's helm").get("Rare").contains("Chest (Barrows)"));
+        assertEquals("Dharok's helm", loot.match("Barrows", null, 4716, "Dharok's helm", 3552, 9695));
+        assertEquals("Dharok's helm", loot.matchHistory("Barrows", 4716));
+        assertEquals("Fish barrel", loot.matchHistory("Reward pool (Tempoross)", 25582));
+        assertEquals("Draconic visage", loot.matchHistory("Frost dragon", 11286));
+        assertNull(loot.matchHistory("Barrows", 25582));
+        assertEquals("Fish barrel", loot.match("Reward pool (Tempoross)", null, 0, "Fish barrel", 3150, 2832));
+        assertNull(loot.match("Reward pool (Tempoross)", null, 0, "Fish barrel", 3222, 3218));
+        assertEquals("Abyssal needle", loot.match("Guardians of the Rift", null, 0, "Abyssal needle", 3610, 9479));
+        assertEquals("Ring of endurance (uncharged)", loot.match("Hallowed Sepulchre Floor 5", null, 0,
+            "Ring of endurance (uncharged)", 2272, 5853));
+    }
+
+    @Test
     public void browserExportImportsProgressAndValidatesPositions() {
         BoardGame.State old = BoardGame.fresh();
         old.credits = 7;
@@ -205,6 +238,24 @@ public final class BoardTest {
     }
 
     @Test
+    public void releaseMapAndGameExportAreUsable() throws Exception {
+        try (java.io.InputStream asset = BoardData.class.getResourceAsStream("/gielinor-map.jpg")) {
+            assertNotNull(asset);
+            java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(asset);
+            assertTrue(image.getWidth() > 2000);
+            assertEquals(3638.0 / 2537, (double) image.getWidth() / image.getHeight(), .002);
+        }
+        assertTrue(data.regions.stream().allMatch(region -> region.label != null && !region.shortName.isEmpty()));
+        BoardGame game = new BoardGame(data);
+        assertTrue(game.deposit(1_000_000));
+        assertTrue(game.move(game.arrivals("piscatoris", 2).get(0)));
+        JsonObject export = GSON.fromJson(game.exportBrowser(GSON), JsonObject.class);
+        BoardGame restored = new BoardGame(data);
+        assertTrue(restored.load(BoardGame.importBrowser(GSON, export, data)));
+        assertEquals(game.save(GSON), restored.save(GSON));
+    }
+
+    @Test
     public void worldMapUsesNativeTileScaleAndGroundTilesStayBesideTheSameBorders() {
         Rectangle bounds = new Rectangle(54, 7, 822, 442);
         Point center = new Point(3223, 3220);
@@ -216,6 +267,8 @@ public final class BoardTest {
         assertEquals(3224.5, world.getX(), 0.1);
         assertEquals(3218.5, world.getY(), 0.1);
         assertEquals("grand-exchange", data.regionAt(3173.5, 3491.5).id);
+        assertEquals("morytania-pantano", data.regionAt(3567.5, 3291.5).id);
+        assertEquals("morytania-sur", data.regionAt(3560.5, 3360.5).id);
         assertTrue(data.tiles.values().stream().mapToInt(tiles -> tiles.length).sum() > 40_000);
         int samples = 0;
         for (double[][] edge : data.edges) {

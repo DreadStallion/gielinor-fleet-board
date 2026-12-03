@@ -12,9 +12,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.DefaultComboBoxModel;
+import javax.swing.DefaultListModel;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -32,10 +34,9 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.ui.ColorScheme;
-import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.util.Filepath;
 
-final class BoardPanel extends PluginPanel {
+final class BoardPanel extends JPanel {
     private static final Color GOLD = new Color(236, 192, 116);
     private static final Map<String, String> TABLES = Map.of("Pre-roll", "Pre-roll drops", "Rare", "Rare and unique drops",
         "Tertiary", "Tertiary drops", "Armour", "Armour and weapons");
@@ -61,9 +62,18 @@ final class BoardPanel extends PluginPanel {
     private final JTextField gp = new JTextField();
     private final JButton addGp = new JButton("Add GP");
     private final JButton importGame = new JButton("Import browser game");
+    private final JButton exportGame = new JButton("Export game");
+    private final JButton syncLoot = new JButton("Sync Loot Tracker");
     private final JButton reset = new JButton("Reset game");
+    private final JTextField sectionSearch = new JTextField();
+    private final JCheckBox openOnly = new JCheckBox("Open only");
+    private final DefaultListModel<BoardData.Region> sectionRows = new DefaultListModel<>();
+    private final JList<BoardData.Region> sectionList = new JList<>(sectionRows);
     private final List<JToggleButton> fleetButtons = new ArrayList<>();
     private final List<String> sortedPorts;
+    private final List<BoardData.Region> sortedRegions;
+    private Runnable redrawMap = () -> {};
+    private Consumer<BoardData.Region> locateSection = region -> {};
     private Set<String> reachablePorts = Set.of();
     private int selectedFleet = -1;
     private String previousProfileStatus;
@@ -83,7 +93,9 @@ final class BoardPanel extends PluginPanel {
         add(header, BorderLayout.NORTH);
         add(tabs, BorderLayout.CENTER);
 
-        data.regions.stream().sorted(Comparator.comparing(region -> region.name)).forEach(r -> sections.addItem(r.id));
+        sortedRegions = new ArrayList<>(data.regions);
+        sortedRegions.sort(Comparator.comparing(region -> region.name));
+        sortedRegions.forEach(r -> sections.addItem(r.id));
         sortedPorts = data.ports.stream().sorted(Comparator.comparing(port -> port.name)).map(p -> p.id)
             .collect(java.util.stream.Collectors.toList());
         sortedPorts.forEach(ports::addItem);
@@ -100,14 +112,17 @@ final class BoardPanel extends PluginPanel {
         filters.add(sectionStatus);
         filters.add(search);
         filters.add(tables);
-        search.setToolTipText("Search by item name");
-        search.getAccessibleContext().setAccessibleName("Search items");
+        search.setToolTipText("Search by item or source");
+        search.getAccessibleContext().setAccessibleName("Search items or sources");
         dropScroll.setBorder(BorderFactory.createEmptyBorder());
         dropScroll.setPreferredSize(new Dimension(165, 310));
         dropScroll.getVerticalScrollBar().setUnitIncrement(28);
         log.add(filters, BorderLayout.NORTH);
         log.add(dropScroll, BorderLayout.CENTER);
-        log.add(unlock, BorderLayout.SOUTH);
+        JPanel logActions = new JPanel(new GridLayout(0, 1, 0, 4));
+        logActions.add(unlock);
+        logActions.add(syncLoot);
+        log.add(logActions, BorderLayout.SOUTH);
         tabs.addTab("Log", log);
 
         JPanel portTab = new JPanel(new BorderLayout(0, 6));
@@ -144,12 +159,18 @@ final class BoardPanel extends PluginPanel {
         bag.add(gp);
         bag.add(addGp);
         bag.add(importGame);
+        bag.add(exportGame);
         bag.add(reset);
         tabs.addTab("Bag", bag);
+        tabs.addTab("Sections", sectionBrowser());
+        tabs.setSelectedIndex(3);
         sections.setSelectedItem(BoardGame.HOME_REGION);
         ports.setSelectedItem(BoardGame.HOME_PORT);
         sections.addActionListener(event -> renderLog(false));
-        ports.addActionListener(event -> renderRoutes());
+        ports.addActionListener(event -> {
+            renderRoutes();
+            redrawMap.run();
+        });
         tables.addActionListener(event -> renderLog(false));
         search.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent event) { renderLog(false); }
@@ -163,6 +184,8 @@ final class BoardPanel extends PluginPanel {
         addGp.addActionListener(event -> deposit());
         gp.addActionListener(event -> deposit());
         importGame.addActionListener(event -> selectImport());
+        exportGame.addActionListener(event -> selectExport());
+        syncLoot.addActionListener(event -> plugin.syncLootTracker());
         reset.addActionListener(event -> {
             if (JOptionPane.showConfirmDialog(this, "Reset fleets, the movement bag and drop logs for this character?",
                 "Reset game", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
@@ -171,6 +194,76 @@ final class BoardPanel extends PluginPanel {
         });
         refresh();
     }
+
+    private JPanel sectionBrowser() {
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        JPanel filters = new JPanel(new BorderLayout(5, 0));
+        sectionSearch.getAccessibleContext().setAccessibleName("Search sections or ports");
+        filters.add(sectionSearch, BorderLayout.CENTER);
+        filters.add(openOnly, BorderLayout.EAST);
+        sectionList.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        sectionList.setCellRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean selected, boolean focus) {
+                BoardData.Region region = (BoardData.Region) value;
+                BoardGame game = plugin.game();
+                String label = region.name + (game == null ? "" : " · " + sectionState(game, region));
+                super.getListCellRendererComponent(list, label, index, selected, focus);
+                setToolTipText(label);
+                return this;
+            }
+        });
+        sectionSearch.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent event) { updateSectionList(); }
+            public void removeUpdate(DocumentEvent event) { updateSectionList(); }
+            public void changedUpdate(DocumentEvent event) { updateSectionList(); }
+        });
+        openOnly.addActionListener(event -> updateSectionList());
+        JButton viewLog = new JButton("Open drop log");
+        viewLog.setEnabled(false);
+        viewLog.addActionListener(event -> {
+            BoardData.Region selected = sectionList.getSelectedValue();
+            if (selected != null) selectRegion(selected.id);
+        });
+        sectionList.addListSelectionListener(event -> {
+            if (event.getValueIsAdjusting()) return;
+            BoardData.Region selected = sectionList.getSelectedValue();
+            viewLog.setEnabled(selected != null);
+            if (selected != null) locateSection.accept(selected);
+        });
+        panel.add(filters, BorderLayout.NORTH);
+        panel.add(new JScrollPane(sectionList), BorderLayout.CENTER);
+        panel.add(viewLog, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private void updateSectionList() {
+        BoardGame game = plugin.game();
+        if (game == null) return;
+        String query = sectionSearch.getText().strip().toLowerCase(Locale.ROOT);
+        List<BoardData.Region> matches = new ArrayList<>();
+        for (BoardData.Region region : sortedRegions) {
+            if (openOnly.isSelected() && !game.isOpen(region)) continue;
+            if (region.name.toLowerCase(Locale.ROOT).contains(query) || region.portIds.stream()
+                .anyMatch(id -> data.byPort.get(id).name.toLowerCase(Locale.ROOT).contains(query))) matches.add(region);
+        }
+        if (java.util.Collections.list(sectionRows.elements()).equals(matches)) {
+            sectionList.repaint();
+            return;
+        }
+        BoardData.Region selected = sectionList.getSelectedValue();
+        sectionRows.clear();
+        sectionRows.addAll(matches);
+        sectionList.setSelectedValue(selected, false);
+    }
+
+    void bindMap(Runnable redraw, Consumer<BoardData.Region> locate) {
+        redrawMap = redraw;
+        locateSection = locate;
+    }
+
+    int selectedFleet() { return selectedFleet; }
+    String selectedPort() { return (String) ports.getSelectedItem(); }
 
     void selectRegion(String id) {
         sections.setSelectedItem(id);
@@ -187,6 +280,7 @@ final class BoardPanel extends PluginPanel {
         refreshFleetPicker(plugin.game());
         renderRoutes();
         tabs.setSelectedIndex(1);
+        redrawMap.run();
     }
 
     private void refreshFleetPicker(BoardGame game) {
@@ -242,10 +336,13 @@ final class BoardPanel extends PluginPanel {
         roster.repaint();
         addGp.setEnabled(plugin.ready());
         importGame.setEnabled(plugin.ready());
+        exportGame.setEnabled(plugin.ready());
+        syncLoot.setEnabled(plugin.ready());
         reset.setEnabled(plugin.ready());
         refreshFleetPicker(game);
         renderLog(true);
         renderRoutes();
+        updateSectionList();
     }
 
     void message(String text) {
@@ -269,8 +366,12 @@ final class BoardPanel extends PluginPanel {
             String name = item.getKey();
             boolean checked = game.recorded(name);
             if (checked) recorded++;
-            if (!name.toLowerCase(Locale.ROOT).contains(query)
-                || (!"All drop tables".equals(category) && !item.getValue().containsKey(category))) continue;
+            Map<String, Set<String>> sources = item.getValue();
+            if (!"All drop tables".equals(category) && !sources.containsKey(category)) continue;
+            if (!name.toLowerCase(Locale.ROOT).contains(query) && sources.entrySet().stream()
+                .filter(entry -> "All drop tables".equals(category) || entry.getKey().equals(category))
+                .flatMap(entry -> entry.getValue().stream())
+                .noneMatch(source -> source.toLowerCase(Locale.ROOT).contains(query))) continue;
             visible++;
             JPanel row = new JPanel(new BorderLayout(2, 0));
             row.setBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, ColorScheme.DARKER_GRAY_COLOR));
@@ -296,7 +397,7 @@ final class BoardPanel extends PluginPanel {
             drops.add(row);
         }
         if (visible == 0) drops.add(new JLabel(log.items.isEmpty() ? "No qualifying drops" : "No matching items"));
-        sectionStatus.setText((region.alwaysOpen || game.unlocked(id) ? "Permanent" : game.isOpen(region) ? "Open" : "Covered")
+        sectionStatus.setText(sectionState(game, region)
             + " · " + recorded + "/" + log.items.size() + " recorded");
         unlock.setText(log.items.isEmpty() && log.emptyVerified ? "Confirm OSRS visit and unlock" : "Unlock permanently");
         unlock.setEnabled(plugin.ready() && game.canUnlock(id));
@@ -324,14 +425,14 @@ final class BoardPanel extends PluginPanel {
         long count = game.fleets().stream().filter(fleet -> port.id.equals(fleet.portId)).count();
         portSummary.setText(count + " stationed · " + game.credits() + " moves");
         routes.removeAll();
-        if ("board".equals(port.kind)) routes.add(new JLabel("Board mooring"));
+        if ("board".equals(port.kind)) routes.add(routeLabel("Board mooring"));
         List<BoardGame.Move> moves = game.arrivals(port.id, selectedFleet);
-        if (moves.isEmpty()) routes.add(new JLabel(selectedFleet < 0 ? "Choose a fleet" : "No route for Fleet " + (selectedFleet + 1)));
+        if (moves.isEmpty()) routes.add(routeLabel(selectedFleet < 0 ? "Choose a fleet" : "No route for Fleet " + (selectedFleet + 1)));
         for (BoardGame.Move move : moves) {
             BoardData.Region destination = data.byRegion.get(move.to.regionId);
             String region = destination.name;
             if (port.routes.size() > 1 || !port.routes.get(0).equals(move.to.regionId)) {
-                JLabel heading = new JLabel(region);
+                JLabel heading = routeLabel(region);
                 heading.setToolTipText(region);
                 routes.add(heading);
             }
@@ -343,8 +444,10 @@ final class BoardPanel extends PluginPanel {
                 if (plugin.change(() -> game.move(move))) message("Fleet " + (move.index + 1) + " moved to " + port.name + ".");
             });
             JPanel line = new JPanel(new FlowLayout(FlowLayout.LEADING, 0, 3));
+            line.setAlignmentX(LEFT_ALIGNMENT);
             route.setPreferredSize(new Dimension(174, route.getPreferredSize().height));
             line.add(route);
+            line.setMaximumSize(new Dimension(Integer.MAX_VALUE, line.getPreferredSize().height));
             routes.add(line);
         }
         routeSections(game, port.routes.size() == 1 ? "Port section" : "Port sections", port.routes);
@@ -357,21 +460,33 @@ final class BoardPanel extends PluginPanel {
     }
 
     private void routeSections(BoardGame game, String heading, List<String> sectionIds) {
-        JLabel title = new JLabel(heading);
+        JLabel title = routeLabel(heading);
         title.setForeground(GOLD);
         routes.add(title);
         for (String id : sectionIds) {
             BoardData.Region region = data.byRegion.get(id);
             JLabel name = new JLabel(region.name);
             name.setToolTipText(region.name);
-            JLabel status = new JLabel(region.alwaysOpen || game.unlocked(id) ? "Permanent"
-                : game.isOpen(region) ? "Open" : "Covered");
+            JLabel status = new JLabel(sectionState(game, region));
             status.setForeground(Color.LIGHT_GRAY);
             JPanel row = new JPanel(new BorderLayout(4, 0));
             row.add(name, BorderLayout.CENTER);
             row.add(status, BorderLayout.EAST);
+            row.setAlignmentX(LEFT_ALIGNMENT);
+            row.setMaximumSize(new Dimension(Integer.MAX_VALUE, row.getPreferredSize().height + 5));
             routes.add(row);
         }
+    }
+
+    static String sectionState(BoardGame game, BoardData.Region region) {
+        return region.alwaysOpen ? "Always open" : game.unlocked(region.id) ? "Permanent"
+            : game.isOpen(region) ? "Open" : "Covered";
+    }
+
+    private static JLabel routeLabel(String text) {
+        JLabel label = new JLabel(text);
+        label.setAlignmentX(LEFT_ALIGNMENT);
+        return label;
     }
 
     private void deposit() {
@@ -396,6 +511,21 @@ final class BoardPanel extends PluginPanel {
         List<Filepath> files = new Filepath.Chooser().setIsOpen().setAcceptsFiles()
             .setDialogTitle("Open Gielinor board export").addExtensionFilter("Gielinor JSON", "json").showDialog(this);
         if (files != null && !files.isEmpty()) plugin.importSave(files.get(0));
+    }
+
+    private void selectExport() {
+        List<Filepath> files = new Filepath.Chooser().setIsSave().setAcceptsFiles()
+            .setDialogTitle("Export Gielinor game").setFileName("gielinor-board.json")
+            .setDefaultExtension("json").addExtensionFilter("Gielinor JSON", "json").showDialog(this);
+        if (files == null || files.isEmpty()) return;
+        String contents = plugin.exportGame();
+        if (contents == null) return;
+        try {
+            files.get(0).write(contents);
+            message("Game exported.");
+        } catch (java.io.IOException error) {
+            message("The file could not be saved.");
+        }
     }
 
     private static JPanel column() {

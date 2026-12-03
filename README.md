@@ -1,6 +1,12 @@
 # Gielinor Fleet Board for RuneLite
 
-Play a local fleet board game on top of the OSRS world map. The overlay displays
+Open **Gielinor Fleet Board** from the RuneLite toolbar to play in
+a resizable window with the interactive board, ports and drop logs. It saves
+progress for the RuneLite character and reads that character's Loot Tracker.
+Click a fleet on the board to select it, a port to inspect its connections, or
+a section to open its drop log. Drag the map to pan and scroll to zoom.
+
+The in-game overlay displays
 72 board sections and highlights their boundaries as you approach them on land
 or at sea. Right-click a numbered longship to select that fleet, or choose its
 icon in the **Ports** tab. Then choose a destination port and move the fleet to
@@ -21,8 +27,8 @@ catalog and item, NPC and mooring reference data were compiled from the
 [drop tables](https://oldschool.runescape.wiki/w/Drop_table) and
 [mooring points](https://oldschool.runescape.wiki/w/Mooring_point). The Wiki's
 [licensing terms](https://oldschool.runescape.wiki/w/RuneScape:Copyrights)
-apply to adapted Wiki content in the bundled reference data. In-game graphics
-are rendered by the RuneLite client. Old School RuneScape is a Jagex game.
+apply to adapted Wiki content in the bundled reference data. The overview uses
+the map provided for the Gielinor board. Old School RuneScape is a Jagex game.
 
 ## Probar el plugin
 
@@ -45,4 +51,4 @@ El cliente de desarrollo guarda su configuración en `.runelite-dev-home`, dentr
 
 Usa `gradlew.bat test` para ejecutar las pruebas de fronteras, movimientos, catálogo, importación y guardado. Para comprobar un caso en el cliente, abre el mapa en Fremennik, inspecciona Waterbirth Island desde Etceteria y verifica los marcadores al salir hacia una frontera. En Grimstone, **Pre-roll drops** incluye **Dragon metal sheet**.
 
-La versión es de desarrollo. Para distribuirla desde el cliente normal se requiere la [revisión de Plugin Hub](https://github.com/runelite/plugin-hub#creating-new-plugins).
+Las actualizaciones del cliente normal pasan por la [revisión de Plugin Hub](https://github.com/runelite/plugin-hub#updating-a-plugin).
