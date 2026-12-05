@@ -242,7 +242,7 @@ public final class BoardTest {
         try (java.io.InputStream asset = BoardData.class.getResourceAsStream("/gielinor-map.jpg")) {
             assertNotNull(asset);
             java.awt.image.BufferedImage image = javax.imageio.ImageIO.read(asset);
-            assertEquals(1800, image.getWidth());
+            assertEquals(1150, image.getWidth());
             assertEquals(3638.0 / 2537, (double) image.getWidth() / image.getHeight(), .002);
         }
         assertTrue(data.regions.stream().allMatch(region -> region.label != null && !region.shortName.isEmpty()));
