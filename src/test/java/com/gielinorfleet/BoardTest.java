@@ -132,6 +132,66 @@ public final class BoardTest {
     }
 
     @Test
+    public void untamedPortsAllowSailingBothWaysAcrossWaterBorders() {
+        BoardGame game = new BoardGame(data);
+        BoardGame.State start = BoardGame.fresh();
+        start.credits = 6;
+        start.fleets.set(0, new BoardGame.Fleet("phasmatys", "morytania-costa", null));
+        assertTrue(game.load(start));
+        assertEquals(Set.of("daemon-crater", "morytania-costa", "morytania-norte", "wilderness-noreste"),
+            Set.copyOf(game.borderConnections("fossil-dock")));
+
+        BoardGame.Move toFossil = game.arrivals("fossil-dock", 0).get(0);
+        assertFalse(toFossil.amulet);
+        assertTrue(game.move(toFossil));
+        assertNull(game.fleets().get(0).returnPortId);
+
+        BoardGame restored = new BoardGame(data);
+        assertTrue(restored.load(GSON.fromJson(game.save(GSON), BoardGame.State.class)));
+        assertFalse(restored.arrivals("phasmatys", 0).isEmpty());
+        assertTrue(restored.move(restored.arrivals("daemon-dock", 0).get(0)));
+        assertTrue(restored.move(restored.arrivals("pyre-cove", 0).get(0)));
+        assertEquals("wilderness-noreste", restored.fleets().get(0).regionId);
+        assertTrue(restored.arrivals("phasmatys", 0).isEmpty());
+        assertTrue(restored.move(restored.arrivals("fossil-dock", 0).get(0)));
+        BoardGame.Move back = restored.arrivals("phasmatys", 0).stream()
+            .filter(move -> move.to.regionId.equals("morytania-costa")).findFirst().orElseThrow();
+        assertFalse(back.amulet);
+        assertTrue(restored.move(back));
+        assertEquals(1, restored.credits());
+
+        BoardGame.State amuletSave = BoardGame.fresh();
+        amuletSave.fleets.set(0, new BoardGame.Fleet("fossil-dock", "fossil-island", "deepfin-point"));
+        assertTrue(restored.load(amuletSave));
+        assertTrue(restored.arrivals("deepfin-point", 0).get(0).amulet);
+        assertFalse(restored.arrivals("pyre-cove", 0).get(0).amulet);
+    }
+
+    @Test
+    public void morytaniaAndWildernessCanReturnToEveryAmuletPort() {
+        List<String> destinations = List.of("port-roberts", "deepfin-point", "red-rock", "pandemonium");
+        List<BoardGame.Fleet> starts = List.of(
+            new BoardGame.Fleet("phasmatys", "morytania-norte", "port-roberts"),
+            new BoardGame.Fleet("burgh-dock", "morytania-sur", null),
+            new BoardGame.Fleet("pyre-cove", "wilderness-oeste", null));
+        for (BoardGame.Fleet fleet : starts) {
+            for (String port : destinations) {
+                BoardGame game = new BoardGame(data);
+                BoardGame.State start = BoardGame.fresh();
+                start.credits = 1;
+                start.fleets.set(0, fleet);
+                assertTrue(game.load(start));
+                BoardGame.Move teleport = game.arrivals(port, 0).get(0);
+                assertTrue(teleport.amulet);
+                assertTrue(game.move(teleport));
+                assertEquals(port, game.fleets().get(0).portId);
+                assertNull(game.fleets().get(0).returnPortId);
+                assertEquals(0, game.credits());
+            }
+        }
+    }
+
+    @Test
     public void piscatorisAllowsEachSharedBorderInBothDirections() {
         BoardGame game = new BoardGame(data);
         assertEquals(Set.of("fremennik-isles", "kandarin-costa", "kandarin-interior", "lunar-isle",
@@ -168,7 +228,7 @@ public final class BoardTest {
         }
         assertTrue(game.load(remote));
         assertTrue(game.arrivals("piscatoris", 0).isEmpty());
-        assertTrue(game.borderConnections("fossil-dock").isEmpty());
+        assertTrue(game.borderConnections("mos-dock").isEmpty());
 
         BoardGame.State emptyGateway = BoardGame.fresh();
         emptyGateway.credits = 1;
@@ -256,6 +316,16 @@ public final class BoardTest {
     }
 
     @Test
+    public void wyrmscraigBoundaryContainsTheSouthernShore() {
+        for (int[] point : new int[][]{{2543, 2181}, {2567, 2176}, {2602, 2177}, {2622, 2189}}) {
+            assertEquals("unquiet-wyrmscraig", data.regionAt(point[0], point[1]).id);
+            assertFalse(isBoundaryTile(point[0], point[1]));
+        }
+        assertFalse(isBoundaryTile(2538, 2196));
+        assertTrue(isBoundaryTile(2569, 2166));
+    }
+
+    @Test
     public void worldMapUsesNativeTileScaleAndGroundTilesStayBesideTheSameBorders() {
         Rectangle bounds = new Rectangle(54, 7, 822, 442);
         Point center = new Point(3223, 3220);
@@ -275,9 +345,13 @@ public final class BoardTest {
             if (edge.length < 2) continue;
             int x = (int) Math.floor((edge[0][0] + edge[1][0]) / 2);
             int y = (int) Math.floor((edge[0][1] + edge[1][1]) / 2);
-            int[] chunk = data.tiles.get((x >> 6) * 256 + (y >> 6));
-            if (chunk != null && Arrays.binarySearch(chunk, ((x & 63) << 6) | (y & 63)) >= 0) samples++;
+            if (isBoundaryTile(x, y)) samples++;
         }
         assertTrue(samples > data.edges.length * .98);
+    }
+
+    private static boolean isBoundaryTile(int x, int y) {
+        int[] chunk = data.tiles.get((x >> 6) * 256 + (y >> 6));
+        return chunk != null && Arrays.binarySearch(chunk, ((x & 63) << 6) | (y & 63)) >= 0;
     }
 }

@@ -96,13 +96,27 @@ final class BoardGame {
 
     List<String> borderConnections(String portId) {
         BoardData.Port port = data.byPort.get(portId);
-        if (port == null || port.isolated()) return List.of();
+        if (port == null) return List.of();
         Set<String> neighbors = new LinkedHashSet<>();
-        for (String id : port.routes) neighbors.addAll(data.byRegion.get(id).neighbors);
+        for (String id : port.routes) {
+            BoardData.Region current = data.byRegion.get(id);
+            for (String neighborId : current.neighbors) {
+                BoardData.Region neighbor = data.byRegion.get(neighborId);
+                if (!canStationFleets(neighbor)) continue;
+                if (usesUntamedSeaRoute(current, neighbor)) {
+                    if (current.seaNeighbors.contains(neighborId)) neighbors.add(neighborId);
+                } else if (!port.isolated() && data.amuletTargets.stream()
+                    .noneMatch(target -> target.isolated() && target.routes.contains(neighborId))) {
+                    neighbors.add(neighborId);
+                }
+            }
+        }
         neighbors.removeAll(port.routes);
-        neighbors.removeIf(id -> !canStationFleets(data.byRegion.get(id))
-            || data.amuletTargets.stream().anyMatch(target -> target.isolated() && target.routes.contains(id)));
         return new ArrayList<>(neighbors);
+    }
+
+    private static boolean usesUntamedSeaRoute(BoardData.Region from, BoardData.Region to) {
+        return from.usesUntamedSeaRoutes() && to.usesUntamedSeaRoutes();
     }
 
     private static boolean canStationFleets(BoardData.Region region) {
@@ -126,7 +140,6 @@ final class BoardGame {
         Fleet fleet = state.fleets.get(index);
         BoardData.Region current = data.byRegion.get(fleet.regionId);
         BoardData.Port from = data.byPort.get(fleet.portId);
-        if (from.isolated()) return List.of(returnMove(index, fleet));
         Set<String> reachable = new LinkedHashSet<>();
         reachable.add(current.id);
         reachable.addAll(current.neighbors);
@@ -135,17 +148,28 @@ final class BoardGame {
         for (String id : reachable) {
             BoardData.Region section = data.byRegion.get(id);
             if (!canStationFleets(section)) continue;
+            boolean untamedRoute = usesUntamedSeaRoute(current, section);
+            if (from.isolated() && !untamedRoute) continue;
             String gateway = data.gateways.get(section.group);
             Set<String> docks = new LinkedHashSet<>(section.portIds);
             String access = gateway != null ? gateway : section.accessPortId;
             if (access != null) docks.add(access);
             for (String dock : docks) {
-                if (data.byPort.get(dock).isolated() || (dock.equals(from.id) && id.equals(current.id))) continue;
+                if (dock.equals(from.id) && id.equals(current.id)) continue;
+                if (data.byPort.get(dock).isolated() && !untamedRoute) continue;
+                if (untamedRoute && !dock.equals(from.id) && !id.equals(current.id)
+                    && !current.seaNeighbors.contains(id)) continue;
                 String returnPort = gateway != null && gateway.equals(currentGateway) ? fleet.returnPortId : null;
                 result.add(new Move(index, fleet, new Fleet(dock, id, returnPort), false));
             }
         }
-        if (currentGateway != null && isAmuletOrigin(fleet.returnPortId)) result.add(returnMove(index, fleet));
+        if (current.hasAmuletReturn()) {
+            for (BoardData.Port port : data.ports) {
+                if (port.amulet) result.add(amuletReturn(index, fleet, port));
+            }
+        } else if ((currentGateway != null || from.isolated()) && isAmuletOrigin(fleet.returnPortId)) {
+            result.add(amuletReturn(index, fleet, data.byPort.get(fleet.returnPortId)));
+        }
         if (from.amulet) {
             for (BoardData.Port port : data.amuletTargets) {
                 for (String id : port.routes) {
@@ -156,9 +180,8 @@ final class BoardGame {
         return result;
     }
 
-    private Move returnMove(int index, Fleet fleet) {
-        BoardData.Port origin = data.byPort.get(fleet.returnPortId);
-        return new Move(index, fleet, new Fleet(origin.id, origin.routes.get(0), null), true);
+    private static Move amuletReturn(int index, Fleet fleet, BoardData.Port port) {
+        return new Move(index, fleet, new Fleet(port.id, port.routes.get(0), null), true);
     }
 
     private boolean isAmuletOrigin(String port) {
@@ -173,8 +196,11 @@ final class BoardGame {
             if (fleet == null) return false;
             BoardData.Port port = data.byPort.get(fleet.portId);
             BoardData.Region region = data.byRegion.get(fleet.regionId);
-            if (port == null || region == null || !(port.routes.contains(region.id) || port.id.equals(region.accessPortId))
-                || (port.isolated() && !isAmuletOrigin(fleet.returnPortId))) return false;
+            if (port == null || region == null || !(port.routes.contains(region.id) || port.id.equals(region.accessPortId))) {
+                return false;
+            }
+            boolean seaArrival = region.usesUntamedSeaRoutes() && fleet.returnPortId == null;
+            if (port.isolated() && !seaArrival && !isAmuletOrigin(fleet.returnPortId)) return false;
         }
         incoming.items.retainAll(data.itemNames);
         incoming.automatic.retainAll(incoming.items);

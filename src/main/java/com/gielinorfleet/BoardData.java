@@ -110,9 +110,18 @@ final class BoardData {
         String accessPortId;
         List<String> portIds;
         List<String> neighbors;
+        List<String> seaNeighbors;
         double[] label;
         double[][][] rings;
         transient Path2D.Double shape;
+
+        boolean hasAmuletReturn() {
+            return "morytania".equals(group) || "wilderness".equals(group);
+        }
+
+        boolean usesUntamedSeaRoutes() {
+            return hasAmuletReturn() || "untamed".equals(group);
+        }
     }
 
     static final class Port {
